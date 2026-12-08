@@ -1,0 +1,45 @@
+name: Build PS3 PKG
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project.zip
+        run: unzip -q -o project.zip -d proj && ls -l proj
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python-is-python3 libssl-dev zlib1g-dev \
+            libelf-dev libgmp3-dev make xz-utils
+
+      - name: Download PS3 SDK (ps3dev nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          URL=$(gh api repos/ps3dev/ps3dev/releases \
+            --jq 'map(select(.draft | not)) | sort_by(.published_at) | reverse | .[0].assets[] | select(.name == "ps3dev-linux-X64.tar.gz") | .browser_download_url')
+          echo "SDK URL: $URL"
+          test -n "$URL" || { gh api repos/ps3dev/ps3dev/releases --jq '.[0:3][] | [.tag_name, ([.assets[].name] | join(","))] | @tsv'; exit 1; }
+          curl -sL "$URL" | tar xz -C "$GITHUB_WORKSPACE"
+          echo "PS3DEV=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          ls "$GITHUB_WORKSPACE/ps3dev"
+
+      - name: Build
+        working-directory: proj
+        run: bash ./build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gta6_ps3_pkg
+          path: |
+            proj/build/gta6_ps3.pkg
+            proj/build/gta6_ps3.gnpdrm.pkg
+            
